@@ -274,3 +274,31 @@ GitHub Release вместе с контрольными суммами. Верс
 
 Ручной запуск через `Actions → release → Run workflow` собирает артефакты,
 но не создаёт Release, потому что запуск идёт не по тегу.
+
+
+### Docker-образ в GHCR
+
+Тот же workflow собирает multi-arch образ и пушит его в GitHub Container
+Registry:
+
+```text
+ghcr.io/kei9taed/yggdrasil-peer-finder
+```
+
+Теги:
+
+- `v1.0.1` — точный тег релиза;
+- `1.0.1` — semver;
+- `1.0` — major.minor;
+- `latest` — на push тега `v*`;
+- `sha-<commit>` — на каждый запуск.
+
+Публикация выполняется с `GITHUB_TOKEN`, отдельные secrets не нужны. По
+умолчанию пакет в GHCR приватный; если нужен публичный pull, открой
+`Package settings → Change visibility → Public`.
+
+Пример:
+
+```sh
+docker pull ghcr.io/kei9taed/yggdrasil-peer-finder:latest
+```
