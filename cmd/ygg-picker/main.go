@@ -15,7 +15,7 @@ import (
 	"yggpicker/internal/picker"
 )
 
-const version = "1.0.0"
+var version = "1.0.0"
 
 func main() {
 	os.Exit(run())

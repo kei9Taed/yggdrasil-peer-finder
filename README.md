@@ -250,3 +250,27 @@ services:
 образ и запускать их через `s6-overlay`/`supervisord`. Это проще для
 appliance-сценария, но нарушает правило «один процесс на контейнер» и требует
 своего supervisor. Для большинства серверов sidecar-схема выше удобнее.
+
+
+## Сборка релизов
+
+GitHub Actions workflow `.github/workflows/release.yml` запускается по тегу
+`v*` и собирает два статических бинарника:
+
+- `ygg-picker-linux-amd64`
+- `ygg-picker-linux-arm64`
+- `SHA256SUMS`
+
+Создать релиз:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+После этого workflow прогонит тесты, соберёт оба бинарника и прикрепит их к
+GitHub Release вместе с контрольными суммами. Версия бинарника задаётся
+через `-X main.version=$GITHUB_REF_NAME`.
+
+Ручной запуск через `Actions → release → Run workflow` собирает артефакты,
+но не создаёт Release, потому что запуск идёт не по тегу.
