@@ -1,0 +1,54 @@
+# Two-container setup: yggdrasil owns the TUN device and the network
+# namespace; ygg-picker joins that namespace via network_mode: service.
+#
+# Before the first start:
+#   1. Generate yggdrasil-config/config.conf.
+#   2. Set AdminListen: tcp://127.0.0.1:9001 inside it.
+#   3. Set Listen: ["tcp://[::]:7743"] if you want inbound peers.
+#   4. Copy config.example.json to picker-config.json and keep
+#      "admin": "tcp://127.0.0.1:9001".
+
+services:
+  yggdrasil:
+    image: ghcr.io/yggdrasil-network/yggdrasil-go:latest
+    container_name: yggdrasil
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./yggdrasil-config:/etc/yggdrasil-network
+    ports:
+      - "7743:7743/tcp"
+    healthcheck:
+      test: ["CMD", "yggdrasilctl", "-endpoint=tcp://127.0.0.1:9001", "getSelf"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  ygg-picker:
+    build: .
+    image: ygg-picker:local
+    container_name: ygg-picker
+    restart: unless-stopped
+    # Join yggdrasil's network namespace, so 127.0.0.1:9001 is the admin
+    # socket and no admin port is published to the host.
+    network_mode: "service:yggdrasil"
+    depends_on:
+      yggdrasil:
+        condition: service_healthy
+    volumes:
+      - ./picker-config.json:/etc/ygg-picker/config.json:ro
+      - ygg-picker-state:/var/lib/ygg-picker
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  ygg-picker-state:

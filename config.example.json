@@ -1,0 +1,38 @@
+{
+  "admin": "unix:///run/yggdrasil/yggdrasil.sock",
+
+  "catalog_urls": [
+    "https://publicpeers.neilalexander.dev/publicnodes.json",
+    "https://peers.yggdrasil.link/publicnodes.json"
+  ],
+  "cache_file": "/var/lib/ygg-picker/publicnodes.json",
+  "cache_max_age": "168h",
+  "http_timeout": "15s",
+
+  "state_file": "/var/lib/ygg-picker/state.json",
+
+  "schemes": ["tls", "tcp"],
+  "min_uptime": 0.90,
+  "max_candidates": 500,
+
+  "a_top": 8,
+  "a_probes": 5,
+  "a_timeout": "3s",
+  "a_workers": 32,
+  "max_loss_pct": 40,
+
+  "link_up_timeout": "20s",
+  "settle": "2s",
+  "tree_wait": "10s",
+
+  "hysteresis": 0.15,
+
+  "check_interval": "10s",
+  "failover_down": "2m",
+  "failover_min_gap": "10m",
+  "repick_interval": "6h",
+
+  "enforce_single": true,
+  "dry_run": false,
+  "verbose": false
+}

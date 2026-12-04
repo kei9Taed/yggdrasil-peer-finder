@@ -1,0 +1,5 @@
+.git
+ygg-picker
+*.tar.gz
+yggdrasil-config
+picker-config.json

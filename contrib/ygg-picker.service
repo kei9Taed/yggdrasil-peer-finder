@@ -1,0 +1,33 @@
+[Unit]
+Description=Yggdrasil public peer picker
+Documentation=https://github.com/yggdrasil-network/yggdrasil-go
+After=yggdrasil.service
+Wants=yggdrasil.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ygg-picker -config /etc/ygg-picker/config.json run
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=20s
+
+# The default Yggdrasil admin socket is root:yggdrasil 0660.
+# Create a dedicated user and add it to the yggdrasil group, then uncomment:
+#User=ygg-picker
+#SupplementaryGroups=yggdrasil
+
+# Basic hardening; the picker needs the admin socket, the catalog cache and
+# the network. It does not need the TUN device.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ygg-picker
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+# Build artifacts
+/ygg-picker
+*.tar.gz
+*.exe
+
+# Runtime state and local configs
+/yggdrasil-config/
+/picker-config.json
+*.state.json
+
+# Test/build output
+/coverage.out
+*.log
