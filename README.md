@@ -207,8 +207,15 @@ cp config.example.json picker-config.json
 ### 3. Запуск
 
 ```sh
-docker compose up -d --build
+docker compose pull ygg-picker
+docker compose up -d
 docker compose logs -f ygg-picker
+```
+
+Если нужна локальная сборка вместо GHCR-образа:
+
+```sh
+docker compose up -d --build
 ```
 
 Проверка admin:

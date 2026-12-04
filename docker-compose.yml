@@ -29,8 +29,10 @@ services:
       start_period: 5s
 
   ygg-picker:
+    # Published by .github/workflows/release.yml on tag v*.
+    image: ghcr.io/kei9taed/yggdrasil-peer-finder:latest
+    # Local development: docker compose build (or up --build).
     build: .
-    image: ygg-picker:local
     container_name: ygg-picker
     restart: unless-stopped
     # Join yggdrasil's network namespace, so 127.0.0.1:9001 is the admin
