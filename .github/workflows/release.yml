@@ -113,6 +113,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Exclude the buildx provenance artifact from the docker job.
+          pattern: ygg-picker-linux-*
           path: dist
           merge-multiple: true
       - name: Checksums
