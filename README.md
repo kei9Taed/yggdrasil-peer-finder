@@ -262,11 +262,12 @@ appliance-сценария, но нарушает правило «один пр
 ## Сборка релизов
 
 GitHub Actions workflow `.github/workflows/release.yml` запускается по тегу
-`v*` и собирает три статических бинарника:
+`v*` и собирает четыре статических бинарника:
 
 - `ygg-picker-linux-amd64`
 - `ygg-picker-linux-arm64`
 - `ygg-picker-linux-armv7` (32-битный ARMv7)
+- `ygg-picker-linux-armv6` (32-битный ARMv6, например Raspberry Pi 1/Zero 1)
 - `SHA256SUMS`
 
 Создать релиз:
@@ -276,7 +277,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-После этого workflow прогонит тесты, соберёт все три бинарника и прикрепит их к
+После этого workflow прогонит тесты, соберёт все четыре бинарника и прикрепит их к
 GitHub Release вместе с контрольными суммами. Версия бинарника задаётся
 через `-X main.version=$GITHUB_REF_NAME`.
 

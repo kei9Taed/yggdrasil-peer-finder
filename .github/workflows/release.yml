@@ -37,6 +37,9 @@ jobs:
           - name: armv7
             goarch: arm
             goarm: "7"
+          - name: armv6
+            goarch: arm
+            goarm: "6"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -99,7 +102,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -121,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum ygg-picker-linux-amd64 ygg-picker-linux-arm64 ygg-picker-linux-armv7 > SHA256SUMS
+          sha256sum ygg-picker-linux-amd64 ygg-picker-linux-arm64 ygg-picker-linux-armv7 ygg-picker-linux-armv6 > SHA256SUMS
           cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
@@ -129,6 +132,7 @@ jobs:
             dist/ygg-picker-linux-amd64
             dist/ygg-picker-linux-arm64
             dist/ygg-picker-linux-armv7
+            dist/ygg-picker-linux-armv6
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           generate_release_notes: true
