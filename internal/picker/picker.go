@@ -63,6 +63,7 @@ type Result struct {
 	CurrentScore *float64 `json:"currentScore,omitempty"`
 	Rows         []Row    `json:"rows"`
 	Main         string   `json:"main,omitempty"`
+	Selected     []string `json:"selected,omitempty"`
 	DryRun       bool     `json:"dryRun,omitempty"`
 }
 
@@ -80,6 +81,7 @@ func (p *Picker) Run(ctx context.Context, enabled, disabled []string) (*Result, 
 	var (
 		existing   []admin.Peer
 		currentURI string
+		currentSet []string
 	)
 
 	if p.cfg.DryRun {
@@ -105,6 +107,9 @@ func (p *Picker) Run(ctx context.Context, enabled, disabled []string) (*Result, 
 				skip[base] = true
 				if currentURI == "" && peer.Up {
 					currentURI = peer.URI
+				}
+				if peer.Up {
+					currentSet = append(currentSet, peer.URI)
 				}
 			}
 		}
@@ -148,10 +153,10 @@ func (p *Picker) Run(ctx context.Context, enabled, disabled []string) (*Result, 
 		return &Result{Verdict: "dry_run", Rows: rows, DryRun: true}, nil
 	}
 
-	return p.stageB(ctx, top, existing, currentURI)
+	return p.stageB(ctx, top, existing, currentURI, currentSet)
 }
 
-func (p *Picker) stageB(ctx context.Context, top []Cand, existing []admin.Peer, currentURI string) (*Result, error) {
+func (p *Picker) stageB(ctx context.Context, top []Cand, existing []admin.Peer, currentURI string, currentSet []string) (*Result, error) {
 	existingByBase := make(map[string]admin.Peer)
 	for _, peer := range existing {
 		if peer.Inbound {
@@ -170,12 +175,12 @@ func (p *Picker) stageB(ctx context.Context, top []Cand, existing []admin.Peer, 
 	}
 
 	added := make(map[string]string) // base -> full URI
-	keep := ""
+	keep := make(map[string]bool)
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		for base, uri := range added {
-			if base == keep {
+			if keep[base] {
 				continue
 			}
 			if err := p.admin.RemovePeer(cleanupCtx, uri); err != nil {
@@ -225,18 +230,29 @@ func (p *Picker) stageB(ctx context.Context, top []Cand, existing []admin.Peer, 
 	rows, current := p.rank(top, links, tree, currentBases, currentURI)
 	verdict, switchURI, gain := decide(current, rows, p.cfg.Hysteresis)
 
+	// On a switch, take the N best rows. When keeping the current peer, preserve
+	// the already-connected set; rebuilding it on every re-pick would needlessly
+	// flap long-lived sessions (SSH, TCP tunnels, etc.).
+	selected := currentSet
 	mainURI := currentURI
 	if switchURI != "" {
-		mainURI = switchURI
-		if base, err := catalog.BaseURI(switchURI); err == nil {
-			keep = base
+		selected = topNURIs(rows, p.cfg.TopN)
+		if len(selected) > 0 {
+			mainURI = selected[0]
+		} else {
+			mainURI = switchURI
 		}
-	} else {
-		keep = ""
+	} else if p.cfg.TopN <= 1 && p.cfg.EnforceSingle && mainURI != "" {
+		selected = []string{mainURI}
+	}
+	for _, uri := range selected {
+		if base, err := catalog.BaseURI(uri); err == nil {
+			keep[base] = true
+		}
 	}
 
 	mainIP := p.mainIPFor(ctx, mainURI, rows, links)
-	backup := pickBackup(rows, mainURI, mainIP)
+	backup := pickBackup(rows, selected, mainIP)
 
 	res := &Result{
 		Verdict:      verdict,
@@ -246,8 +262,9 @@ func (p *Picker) stageB(ctx context.Context, top []Cand, existing []admin.Peer, 
 		CurrentScore: finitePtr(current),
 		Rows:         rows,
 		Main:         mainURI,
+		Selected:     selected,
 	}
-	p.logf("pick: verdict=%s switch=%q backup=%q", res.Verdict, res.Switch, res.Backup)
+	p.logf("pick: verdict=%s switch=%q backup=%q selected=%d", res.Verdict, res.Switch, res.Backup, len(res.Selected))
 	return res, nil
 }
 
@@ -558,20 +575,39 @@ func (p *Picker) mainIPFor(ctx context.Context, mainURI string, rows []Row, link
 	return ip
 }
 
-func pickBackup(rows []Row, main string, mainIP net.IP) string {
+func topNURIs(rows []Row, n int) []string {
+	if n <= 0 {
+		n = 1
+	}
+	selected := make([]string, 0, n)
+	for _, r := range rows {
+		if !r.Usable || r.Score == nil {
+			continue
+		}
+		selected = append(selected, r.URI)
+		if len(selected) == n {
+			break
+		}
+	}
+	return selected
+}
+
+func pickBackup(rows []Row, selected []string, mainIP net.IP) string {
 	if mainIP == nil {
 		return ""
 	}
-	mainBase, err := catalog.BaseURI(main)
-	if err != nil {
-		return ""
+	skip := make(map[string]bool, len(selected))
+	for _, uri := range selected {
+		if base, err := catalog.BaseURI(uri); err == nil {
+			skip[base] = true
+		}
 	}
 	for _, r := range rows {
 		if !r.Usable || r.IP == nil {
 			continue
 		}
 		base, err := catalog.BaseURI(r.URI)
-		if err != nil || base == mainBase {
+		if err != nil || skip[base] {
 			continue
 		}
 		if !sameNet(r.IP, mainIP) {
@@ -597,23 +633,43 @@ func firstNonEmpty(items []string) string {
 	return ""
 }
 
-// Apply stores the pick and optionally enforces a single outbound link.
+// Apply stores the pick and enforces the selected peer set. top_n > 1 keeps
+// the N selected links; enforce_single is the legacy top_n=1 pruning switch.
 func (p *Picker) Apply(ctx context.Context, res *Result, st *State, enforceSingle bool) error {
 	if res.Main != "" {
 		st.Main = res.Main
 	}
 	st.Backup = res.Backup
+
+	desired := append([]string(nil), res.Selected...)
+	if len(desired) == 0 {
+		desired = append(desired, st.Peers...)
+	}
+	if len(desired) == 0 && res.Main != "" {
+		desired = []string{res.Main}
+	}
+	desired = uniquePeerURIs(desired)
+
+	for _, uri := range desired {
+		if err := p.admin.AddPeer(ctx, uri); err != nil {
+			p.debugf("apply: add %s: %v", uri, err)
+		}
+	}
+	st.Peers = desired
 	st.LastPick = time.Now().UTC()
 	st.LastVerdict = res.Verdict
 	if err := st.Save(p.cfg.StateFile); err != nil {
 		return fmt.Errorf("save state: %w", err)
 	}
-	if !enforceSingle || res.Main == "" {
+
+	if !(p.cfg.TopN > 1 || enforceSingle) || len(desired) == 0 {
 		return nil
 	}
-	mainBase, err := catalog.BaseURI(res.Main)
-	if err != nil {
-		return nil
+	want := make(map[string]bool, len(desired))
+	for _, uri := range desired {
+		if base, err := catalog.BaseURI(uri); err == nil {
+			want[base] = true
+		}
 	}
 	links, err := p.admin.GetPeers(ctx)
 	if err != nil {
@@ -624,14 +680,34 @@ func (p *Picker) Apply(ctx context.Context, res *Result, st *State, enforceSingl
 			continue
 		}
 		base, err := catalog.BaseURI(peer.URI)
-		if err != nil || base == mainBase {
+		if err != nil || want[base] {
 			continue
 		}
 		if err := p.admin.RemovePeer(ctx, peer.URI); err != nil {
-			p.debugf("enforce single: remove %s: %v", peer.URI, err)
+			p.debugf("apply: remove %s: %v", peer.URI, err)
 		}
 	}
 	return nil
+}
+
+func uniquePeerURIs(uris []string) []string {
+	seen := make(map[string]bool, len(uris))
+	out := make([]string, 0, len(uris))
+	for _, uri := range uris {
+		if uri == "" {
+			continue
+		}
+		base, err := catalog.BaseURI(uri)
+		if err != nil {
+			continue
+		}
+		if seen[base] {
+			continue
+		}
+		seen[base] = true
+		out = append(out, uri)
+	}
+	return out
 }
 
 func (p *Picker) Admin() *admin.Client  { return p.admin }

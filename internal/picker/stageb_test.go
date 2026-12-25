@@ -144,7 +144,7 @@ func TestStageBRanksAndKeepsWinner(t *testing.T) {
 		{Entry: catalog.Entry{URI: "tls://a:1", Host: "a", Country: "x"}, IP: net.ParseIP("1.2.3.4")},
 		{Entry: catalog.Entry{URI: "tls://b:1", Host: "b", Country: "x"}, IP: net.ParseIP("5.6.7.8")},
 	}
-	res, err := p.stageB(context.Background(), top, nil, "")
+	res, err := p.stageB(context.Background(), top, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,5 +200,118 @@ func TestApplyEnforcesSingleLink(t *testing.T) {
 	}
 	if _, ok := f.peers["tls://old:1"]; ok {
 		t.Fatalf("extra link survived: %+v", f.peers)
+	}
+}
+
+func TestStageBSelectsTopN(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "admin.sock")
+	f := newFakeAdmin()
+	// a is deep and slow, b is a child of root, c is the root itself.
+	f.setPeer("tls://a:1", "aa", 40*time.Millisecond)
+	f.setPeer("tls://b:1", "bb", 20*time.Millisecond)
+	f.setPeer("tls://c:1", "01", 10*time.Millisecond)
+	f.tree = map[string]string{
+		"01": "01",
+		"aa": "02", "02": "03", "03": "04", "04": "01",
+		"bb": "01",
+	}
+	f.serve(t, sock)
+
+	cfg := config.Default()
+	cfg.Admin = "unix://" + sock
+	cfg.StateFile = filepath.Join(dir, "state.json")
+	cfg.LinkUpTimeout = config.Duration{Duration: 2 * time.Second}
+	cfg.Settle = config.Duration{Duration: 0}
+	cfg.TreeWait = config.Duration{Duration: 2 * time.Second}
+	cfg.TopN = 2
+	p := New(cfg, log.New(io.Discard, "", 0))
+
+	top := []Cand{
+		{Entry: catalog.Entry{URI: "tls://a:1", Host: "a", Country: "x"}, IP: net.ParseIP("1.2.3.4")},
+		{Entry: catalog.Entry{URI: "tls://b:1", Host: "b", Country: "x"}, IP: net.ParseIP("5.6.7.8")},
+		{Entry: catalog.Entry{URI: "tls://c:1", Host: "c", Country: "x"}, IP: net.ParseIP("9.8.7.6")},
+	}
+	res, err := p.stageB(context.Background(), top, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Main != "tls://c:1" {
+		t.Fatalf("main = %q", res.Main)
+	}
+	if len(res.Selected) != 2 || res.Selected[0] != "tls://c:1" || res.Selected[1] != "tls://b:1" {
+		t.Fatalf("selected = %v", res.Selected)
+	}
+	if res.Backup != "tls://a:1" {
+		t.Fatalf("backup = %q", res.Backup)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, uri := range []string{"tls://b:1", "tls://c:1"} {
+		if _, ok := f.peers[uri]; !ok {
+			t.Fatalf("selected peer %s was removed: %+v", uri, f.peers)
+		}
+	}
+	if _, ok := f.peers["tls://a:1"]; ok {
+		t.Fatalf("unselected peer survived: %+v", f.peers)
+	}
+}
+
+func TestApplyKeepsSelectedPeerSet(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "admin.sock")
+	f := newFakeAdmin()
+	f.setPeer("tls://a:1", "aa", 10*time.Millisecond)
+	f.setPeer("tls://b:1", "bb", 10*time.Millisecond)
+	f.setPeer("tls://c:1", "cc", 10*time.Millisecond)
+	f.serve(t, sock)
+
+	cfg := config.Default()
+	cfg.Admin = "unix://" + sock
+	cfg.StateFile = filepath.Join(dir, "state.json")
+	cfg.TopN = 2
+	cfg.EnforceSingle = false
+	p := New(cfg, log.New(io.Discard, "", 0))
+	st := &State{}
+	res := &Result{
+		Verdict:  "switch",
+		Main:     "tls://a:1",
+		Backup:   "tls://c:1",
+		Selected: []string{"tls://a:1", "tls://b:1"},
+	}
+
+	if err := p.Apply(context.Background(), res, st, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Peers) != 2 || st.Peers[0] != "tls://a:1" || st.Peers[1] != "tls://b:1" {
+		t.Fatalf("state peers = %v", st.Peers)
+	}
+	loaded, err := LoadState(cfg.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Peers) != 2 {
+		t.Fatalf("saved peers = %v", loaded.Peers)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, uri := range []string{"tls://a:1", "tls://b:1"} {
+		if _, ok := f.peers[uri]; !ok {
+			t.Fatalf("selected peer %s was removed: %+v", uri, f.peers)
+		}
+	}
+	if _, ok := f.peers["tls://c:1"]; ok {
+		t.Fatalf("extra link survived: %+v", f.peers)
+	}
+}
+
+func TestReplacePeerURI(t *testing.T) {
+	got := replacePeerURI([]string{"tls://a:1", "tls://b:1"}, "tls://a:1", "tls://c:1")
+	if len(got) != 2 || got[0] != "tls://c:1" || got[1] != "tls://b:1" {
+		t.Fatalf("replace = %v", got)
+	}
+	got = replacePeerURI(nil, "tls://a:1", "tls://c:1")
+	if len(got) != 1 || got[0] != "tls://c:1" {
+		t.Fatalf("empty replace = %v", got)
 	}
 }

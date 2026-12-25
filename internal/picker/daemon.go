@@ -16,12 +16,16 @@ func (p *Picker) Pick(ctx context.Context, st *State) (*Result, error) {
 	defer p.pickMu.Unlock()
 
 	// State lives outside yggdrasil.conf. After a yggdrasil restart the chosen
-	// peer may not be in the runtime peer list anymore, so put it back before
-	// using it as the current benchmark.
-	if st.Main != "" {
-		if links, err := p.admin.GetPeers(ctx); err == nil && !hasOutbound(links, st.Main) {
-			if err := p.admin.AddPeer(ctx, st.Main); err != nil {
-				p.debugf("pick: re-add main %s: %v", st.Main, err)
+	// peers may not be in the runtime peer list anymore, so put them back before
+	// using the current main peer as the benchmark.
+	restore := append([]string(nil), st.Peers...)
+	if len(restore) == 0 && st.Main != "" {
+		restore = []string{st.Main}
+	}
+	for _, uri := range uniquePeerURIs(restore) {
+		if links, err := p.admin.GetPeers(ctx); err == nil && !hasOutbound(links, uri) {
+			if err := p.admin.AddPeer(ctx, uri); err != nil {
+				p.debugf("pick: re-add peer %s: %v", uri, err)
 			}
 		}
 	}
@@ -152,9 +156,10 @@ func (p *Picker) checkAndFailover(ctx context.Context, st *State, downSince *tim
 	oldMain := st.Main
 	newMain := st.Backup
 	apply := &Result{
-		Verdict: "failover",
-		Main:    newMain,
-		Backup:  oldMain,
+		Verdict:  "failover",
+		Main:     newMain,
+		Backup:   oldMain,
+		Selected: replacePeerURI(st.Peers, oldMain, newMain),
 	}
 	st.LastFailover = now
 	if err := p.Apply(ctx, apply, st, p.cfg.EnforceSingle); err != nil {
@@ -163,6 +168,22 @@ func (p *Picker) checkAndFailover(ctx context.Context, st *State, downSince *tim
 	}
 	*downSince = time.Time{}
 	p.logf("monitor: failover complete: %s -> %s", oldMain, newMain)
+}
+
+func replacePeerURI(peers []string, oldURI, newURI string) []string {
+	if len(peers) == 0 {
+		return []string{newURI}
+	}
+	out := append([]string(nil), peers...)
+	oldBase, oldErr := catalog.BaseURI(oldURI)
+	for i, uri := range out {
+		base, err := catalog.BaseURI(uri)
+		if oldErr == nil && err == nil && base == oldBase {
+			out[i] = newURI
+			return uniquePeerURIs(out)
+		}
+	}
+	return uniquePeerURIs(append(out, newURI))
 }
 
 func hasOutbound(links []admin.Peer, uri string) bool {
@@ -219,6 +240,13 @@ func (p *Picker) Status(ctx context.Context, st *State) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "main:   %s\n", orDash(st.Main))
 	fmt.Fprintf(&b, "backup: %s\n", orDash(st.Backup))
+	selected := st.Peers
+	if len(selected) == 0 && st.Main != "" {
+		selected = []string{st.Main}
+	}
+	for _, uri := range selected {
+		fmt.Fprintf(&b, "peer:   %s\n", uri)
+	}
 	fmt.Fprintf(&b, "last pick: %s (%s)\n", fmtTime(st.LastPick), orDash(st.LastVerdict))
 	fmt.Fprintf(&b, "last failover: %s\n\n", fmtTime(st.LastFailover))
 	for _, peer := range links {

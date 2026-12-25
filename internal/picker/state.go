@@ -12,6 +12,7 @@ import (
 type State struct {
 	Main         string    `json:"main,omitempty"`
 	Backup       string    `json:"backup,omitempty"`
+	Peers        []string  `json:"peers,omitempty"`
 	LastPick     time.Time `json:"last_pick,omitempty"`
 	LastFailover time.Time `json:"last_failover,omitempty"`
 	LastVerdict  string    `json:"last_verdict,omitempty"`

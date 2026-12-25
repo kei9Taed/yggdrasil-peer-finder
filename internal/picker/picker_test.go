@@ -135,10 +135,10 @@ func TestPickBackupDiversity(t *testing.T) {
 		{URI: "tls://same24:1", Usable: true, IP: ip("1.2.3.99"), Score: ptr(20.0)},
 		{URI: "tls://other:1", Usable: true, IP: ip("5.6.7.8"), Score: ptr(30.0)},
 	}
-	if got := pickBackup(rows, "tls://main:1", ip("1.2.3.4")); got != "tls://other:1" {
+	if got := pickBackup(rows, []string{"tls://main:1"}, ip("1.2.3.4")); got != "tls://other:1" {
 		t.Fatalf("backup = %q", got)
 	}
-	if got := pickBackup(rows, "tls://main:1", nil); got != "" {
+	if got := pickBackup(rows, []string{"tls://main:1"}, nil); got != "" {
 		t.Fatalf("no main ip -> %q", got)
 	}
 }

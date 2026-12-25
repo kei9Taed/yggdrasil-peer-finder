@@ -26,13 +26,14 @@
   "tree_wait": "10s",
 
   "hysteresis": 0.15,
+  "top_n": 3,
 
   "check_interval": "10s",
   "failover_down": "2m",
   "failover_min_gap": "10m",
-  "repick_interval": "6h",
+  "repick_interval": "0s",
 
-  "enforce_single": true,
+  "enforce_single": false,
   "dry_run": false,
   "verbose": false
 }

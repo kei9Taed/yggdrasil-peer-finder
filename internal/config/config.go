@@ -79,6 +79,10 @@ type Config struct {
 	// Decision thresholds.
 	Hysteresis float64 `json:"hysteresis"`
 
+	// TopN is how many best peers to keep connected after a pick. Values above
+	// one enable a multi-peer set; one preserves the original single-peer mode.
+	TopN int `json:"top_n"`
+
 	// Runtime monitoring.
 	CheckInterval  Duration `json:"check_interval"`
 	FailoverDown   Duration `json:"failover_down"`
@@ -116,6 +120,7 @@ func Default() Config {
 		Settle:         Duration{2 * time.Second},
 		TreeWait:       Duration{10 * time.Second},
 		Hysteresis:     0.15,
+		TopN:           1,
 		CheckInterval:  Duration{10 * time.Second},
 		FailoverDown:   Duration{2 * time.Minute},
 		FailoverMinGap: Duration{10 * time.Minute},
@@ -162,6 +167,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Hysteresis < 0 || c.Hysteresis >= 1 {
 		return fmt.Errorf("hysteresis must be in [0,1)")
+	}
+	if c.TopN <= 0 {
+		return fmt.Errorf("top_n must be > 0")
+	}
+	if c.TopN > c.ATop {
+		return fmt.Errorf("top_n must be <= a_top (%d)", c.ATop)
 	}
 	if c.ATimeout.Duration <= 0 || c.HTTPTimeout.Duration <= 0 {
 		return fmt.Errorf("a_timeout and http_timeout must be > 0")

@@ -167,6 +167,12 @@ func printResult(res *picker.Result) {
 	fmt.Printf("main:    %s\n", orDash(res.Main))
 	fmt.Printf("switch:  %s\n", orDash(res.Switch))
 	fmt.Printf("backup:  %s\n", orDash(res.Backup))
+	if len(res.Selected) > 0 {
+		fmt.Println("selected:")
+		for _, uri := range res.Selected {
+			fmt.Printf("  %s\n", uri)
+		}
+	}
 	if res.CurrentScore != nil {
 		fmt.Printf("current: %.1f\n", *res.CurrentScore)
 	}
